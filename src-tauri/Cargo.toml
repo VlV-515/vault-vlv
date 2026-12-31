@@ -1,0 +1,70 @@
+[package]
+name = "vault-vlv"
+version = "0.1.0"
+description = "Private password vault for macOS"
+authors = ["VlV"]
+license = "MIT"
+edition = "2024"
+rust-version = "1.94"
+
+[lib]
+name = "vault_vlv"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
+# The quick panel floats without taking the user out of the app in front.
+tauri-nspanel = "2.1"
+tauri-plugin-global-shortcut = "2"
+# Choosing files to import, attach and back up.
+tauri-plugin-dialog = "2"
+# New versions, only signed ones.
+tauri-plugin-updater = "2"
+# Opens web pages in the browser.
+tauri-plugin-opener = "2"
+# Two copies would write to the same vault.
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+# The key comes from the password with Argon2id, and seals the vault with XChaCha20-Poly1305.
+argon2 = "0.6"
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
+zeroize = { version = "1", features = ["serde"] }
+base64 = "0.22"
+# How easy a password is to guess.
+zxcvbn = "3"
+# Lists of common words, in English and Spanish, for passphrases.
+bip39 = { version = "2", default-features = false, features = ["std", "spanish"] }
+# The files that other password managers export.
+csv = "1"
+# The .vaultvlv backups.
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Files are written beside their place and then moved, never halfway.
+tempfile = "3"
+# Search without accents.
+unicode-normalization = "0.1"
+# macOS: clipboard, sleep, Trash, pasting and opening at login.
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-application-services = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = { version = "0.3", features = ["objc2-core-services"] }
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "SMErrors", "objc2", "objc2-foundation"] }
+
+# Tests with passwords would take minutes.
+[profile.dev.package]
+argon2.opt-level = 3
+blake2.opt-level = 3
+zxcvbn.opt-level = 3
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
