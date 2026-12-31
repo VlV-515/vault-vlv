@@ -1,13 +1,13 @@
-// Tests the real app: its window, the Rust side and the file with the notes. Everything lives in
-// a temporary folder, so the real vault are never opened.
+// Tests the real app: its window, the Rust side and the sealed vault. Everything lives
+// in a temporary folder, so the real vault is never opened, and the clipboard is a private one.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
-const dir = mkdtempSync(join(tmpdir(), 'notes-app-'));
+const dir = mkdtempSync(join(tmpdir(), 'vault-app-'));
 const processes = [];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const answers = (port) =>
@@ -16,13 +16,29 @@ const answers = (port) =>
     socket.on('error', () => resolve(false));
   });
 
+const CSV = `url,username,password,totp,extra,name,grouping,fav
+https://shop.example.com,ana@example.com,"Marea,Cobre",,first line,Shop,Bought\\Online,1
+https://shop.example.com,ana@example.com,"Marea,Cobre",,first line,Shop,Bought\\Online,1
+http://sn,,,,"NoteType:Credit Card
+Number:0000 1234
+Notes:Fictional",Green card,,0
+`;
 let failed = 0;
 async function run(name, parts) {
   const data = join(dir, name);
+  const files = `${data}-files`;
+  mkdirSync(files);
+  mkdirSync(data);
+  // Without this it takes the language of the Mac.
+  writeFileSync(join(data, 'settings.json'), '{"language":"en","theme":"dark","welcomed":true}');
+  writeFileSync(join(files, 'import.csv'), CSV);
+  writeFileSync(join(files, 'attach.txt'), 'Fictional text');
   for (const part of parts) {
+    const made = readdirSync(files).find((file) => file.endsWith('.vaultvlv'));
+    if (made) renameSync(join(files, made), join(files, 'restore.vaultvlv'));
     const script = `${data}.js`;
     writeFileSync(script, `{const PART = ${part};\n${readFileSync(join(root, 'tests/app.js'), 'utf8')}}`);
-    const env = { ...process.env, VAULT_DATA_DIR: data, VAULT_DEMO: '1', VAULT_SCRIPT: script, VAULT_FILE: `${data}.vaultvlv` };
+    const env = { ...process.env, VAULT_DATA_DIR: data, VAULT_DEMO: '1', VAULT_SCRIPT: script, VAULT_FILES: files };
     const app = spawn(join(root, 'src-tauri/target/debug/vault-vlv'), [], { env, stdio: ['ignore', 'pipe', 'inherit'] });
     processes.push(app);
     let output = '';
@@ -33,10 +49,17 @@ async function run(name, parts) {
       output += text;
       last = Date.now();
     });
-    const limit = setInterval(() => Date.now() - last > 12_000 && app.kill(), 500);
+    const limit = setInterval(() => Date.now() - last > (part === 3 ? 90_000 : 15_000) && app.kill(), 500);
     await new Promise((resolve) => app.on('exit', resolve));
     clearInterval(limit);
     failed += output.match(/^✗/gm)?.length ?? 0;
+    // Nothing of the vault can be read on the disk.
+    for (const word of ['Luna', 'Marea', 'example.com', 'Shop', 'fictional vault', 'recovery-codes']) {
+      if (existsSync(join(data, 'vault.json')) && readFileSync(join(data, 'vault.json')).includes(word)) {
+        console.log(`✗ “${word}” is readable in the file`);
+        failed++;
+      }
+    }
     if (!output.includes(`part ${part} ended`)) {
       console.log(`✗ part ${part} did not end`);
       failed++;
@@ -51,8 +74,9 @@ try {
     if (!left) throw new Error('The interface did not start');
     await pause(100);
   }
-  // The second part opens the notes of the first again. The third one has its own, so both run at once.
-  await Promise.all([run('one', [1, 2]), run('two', [3])]);
+  // The second part opens the vault of the first again. The third one waits a minute, so both run at once.
+  // `--quick` leaves the minute out.
+  await Promise.all([run('one', [1, 2]), ...(process.argv.includes('--quick') ? [] : [run('two', [3])])]);
 } finally {
   for (const child of processes) child.kill();
   rmSync(dir, { recursive: true, force: true });
