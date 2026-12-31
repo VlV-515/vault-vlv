@@ -24,22 +24,22 @@ Both leave in `dist/`:
 
 ```text
 Vault vlv.app
-Vault-vlv-0.5.0-apple-silicon.zip
+Vault-vlv-1.0.0-apple-silicon.zip
 SHA256SUMS.txt
-Vault-vlv-0.5.0-apple-silicon.app.tar.gz
+Vault-vlv-1.0.0-apple-silicon.app.tar.gz
 latest.json
 ```
 
 ## Publish
 
 ```sh
-git tag -a v0.5.0 -m "v0.5.0"
-git push origin master v0.5.0
-gh release create v0.5.0 \
-  dist/Vault-vlv-0.5.0-apple-silicon.zip dist/SHA256SUMS.txt \
-  dist/Vault-vlv-0.5.0-apple-silicon.app.tar.gz dist/latest.json \
-  --title "Vault vlv 0.5.0" \
-  --notes-file .github/release-notes/v0.5.0.md
+git tag -a v1.0.0 -m "v1.0.0"
+git push origin master v1.0.0
+gh release create v1.0.0 \
+  dist/Vault-vlv-1.0.0-apple-silicon.zip dist/SHA256SUMS.txt \
+  dist/Vault-vlv-1.0.0-apple-silicon.app.tar.gz dist/latest.json \
+  --title "v1.0.0" \
+  --notes-file .github/release-notes/v1.0.0.md
 ```
 
 Installed apps read `latest.json` from the release marked as latest, so a release without
