@@ -11,7 +11,7 @@
 <div>
   <!-- svelte-ignore a11y_autofocus -->
   <input {id} class="field" type={seen || text ? 'text' : 'password'} {autofocus} autocomplete={fresh ? 'new-password' : 'off'} spellcheck="false" bind:value aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} {oninput} />
-  {#if !text}<button type="button" class="square" aria-pressed={seen} aria-label={t(seen ? 'hidePassword' : 'showPassword')} title={t(seen ? 'hidePassword' : 'showPassword')} onclick={() => (seen = !seen)}>{#if seen}<EyeOff size={16} />{:else}<Eye size={16} />{/if}</button>{/if}
+  {#if !text}<button type="button" class="square" aria-pressed={seen} aria-label={t(seen ? 'hide' : 'show')} title={t(seen ? 'hide' : 'show')} onclick={() => (seen = !seen)}>{#if seen}<EyeOff size={16} />{:else}<Eye size={16} />{/if}</button>{/if}
 </div>
 {#if error}<p id="{id}-error" class="small" role="alert">{error}</p>{/if}
 

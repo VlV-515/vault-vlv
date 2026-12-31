@@ -1,0 +1,103 @@
+/* Ayu tokens, shared with the other apps of the family. Components read only these. */
+:root {
+  color-scheme: dark;
+  --bg: #0b0e14;
+  --panel: #0f131a;
+  --raised: #171c26;
+  --pressed: #343d50;
+  --line: #252c38;
+  --ink: #c8c6bf;
+  --strong: #ece9e1;
+  --muted: #8d95a1;
+  --accent: #e6b450;
+  --accent-ink: #e6b450;
+  --on-accent: #1a1200;
+  --good: #7fd962;
+  --danger: #f26d78;
+  --on-danger: #200308;
+  --scrim: #000000a8;
+  --knob: #ffffff;
+  --blue: #86b8d9;
+  --green: #a9c48a;
+  --clay: #e0a27a;
+  --violet: #b9a6d9;
+  --teal: #86c2b5;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #fcfcfc;
+  --panel: #f3f4f5;
+  --raised: #e6e9ec;
+  --pressed: #ffffff;
+  --line: #d5d9dd;
+  --ink: #3f454b;
+  --strong: #22262a;
+  --muted: #626a72;
+  --accent: #f2ae49;
+  --accent-ink: #8a5a00;
+  --on-accent: #2b1b00;
+  --good: #3b7518;
+  --danger: #bd3247;
+  --on-danger: #ffffff;
+  --scrim: #20242966;
+  --blue: #2f6a8e;
+  --green: #506a29;
+  --clay: #95552a;
+  --violet: #6b5496;
+  --teal: #2b6f63;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html, body, #app { height: 100%; margin: 0; overflow: hidden; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+button, input, select { font: inherit; color: inherit; }
+button { border: 0; background: none; border-radius: 8px; padding: 0; text-align: left; }
+button:active:not(:disabled) { filter: brightness(0.93); }
+button:not(:disabled) { cursor: pointer; }
+button:disabled { opacity: 0.45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, p { margin: 0; }
+svg.lucide { flex: none; display: block; }
+
+.primary, .danger, .plain { flex: none; height: 36px; padding: 0 16px; border-radius: 9px; font-weight: 600; text-align: center; white-space: nowrap; }
+.primary { background: var(--accent); color: var(--on-accent); }
+.danger { background: var(--danger); color: var(--on-danger); }
+.plain { background: var(--raised); color: var(--strong); }
+.primary:hover:not(:disabled), .danger:hover:not(:disabled), .plain:hover:not(:disabled) { filter: brightness(1.07); }
+.square { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--muted); flex: none; }
+.square:hover:not(:disabled) { background: var(--raised); color: var(--strong); }
+.square.gold { background: var(--accent); color: var(--on-accent); }
+.square.gold:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); filter: brightness(1.07); }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.grow { flex: 1 1 0; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+dialog.box { width: 460px; max-width: calc(100vw - 32px); max-height: 92vh; padding: 24px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 70px #00000070; }
+dialog.box::backdrop { background: var(--scrim); }
+dialog.box h2 { font-size: 19px; color: var(--strong); line-height: 1.3; }
+dialog.box .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.field { width: 100%; height: 36px; padding: 0 11px; border: 1px solid var(--muted); border-radius: 9px; background: var(--bg); color: var(--strong); -webkit-user-select: text; user-select: text; }
+
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+
+.wide { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.link { padding: 4px 0; color: var(--accent-ink); font-weight: 600; }
+.link:hover { text-decoration: underline; }
+.wrong { color: var(--danger); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.square[aria-pressed='true'] { color: var(--accent-ink); }
+textarea.field { height: auto; min-height: 92px; padding: 9px 11px; resize: vertical; line-height: 1.5; }
+select.field { cursor: pointer; }
+.field::placeholder { color: var(--muted); opacity: 1; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+input[type='checkbox'] { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
