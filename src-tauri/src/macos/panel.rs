@@ -1,6 +1,7 @@
 //! The quick panel: over any app, to find something and copy it. It takes the keyboard without
 //! activating Vault vlv, so the app where the user was stays in front.
 
+use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Rect, WebviewUrl, WebviewWindow};
 use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelBuilder, PanelLevel, StyleMask};
 
@@ -47,15 +48,29 @@ pub fn is_visible(app: &AppHandle) -> bool {
     app.get_webview_panel(LABEL).is_ok_and(|panel| panel.is_visible())
 }
 
-/// Built the first time it is used. Must run on the main thread.
+/// Where to show it when it is drawn.
+static WAITING: Mutex<Option<Option<Rect>>> = Mutex::new(None);
+
+/// Built the first time it is used, and then it waits for `ready`: macOS would hide it again while
+/// it is being made. Must run on the main thread.
 pub fn show(app: &AppHandle, under: Option<Rect>) {
-    if app.get_webview_window(LABEL).is_none() && build(app).is_err() {
+    if app.get_webview_window(LABEL).is_none() {
+        *WAITING.lock().unwrap_or_else(PoisonError::into_inner) = Some(under);
+        let _ = build(app);
         return;
     }
     let (Ok(panel), Some(window)) = (app.get_webview_panel(LABEL), app.get_webview_window(LABEL)) else { return };
     let _ = place(app, &window, under);
     panel.show_and_make_key();
     let _ = app.emit_to(LABEL, "quick-shown", ());
+}
+
+/// The interface of the panel is drawn. Must run on the main thread.
+pub fn ready(app: &AppHandle) {
+    let waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(under) = waiting {
+        show(app, under);
+    }
 }
 
 /// Under the icon, or a third down the screen where the pointer is.

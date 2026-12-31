@@ -106,7 +106,7 @@ fn discard(safe: &Safe, path: &Path) -> Result<()> {
     if !safe.fictional {
         return macos::trash(path);
     }
-    let trash = safe.dir.join("trash");
+    let trash = safe.dir.join("trash").join(crate::vault::new_id());
     std::fs::create_dir_all(&trash)?;
     Ok(std::fs::rename(path, trash.join(name_of(path)))?)
 }

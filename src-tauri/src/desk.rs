@@ -120,6 +120,12 @@ pub fn toggle_quick(app: &AppHandle, under: Option<tauri::Rect>) {
 }
 
 #[tauri::command]
+pub fn quick_ready(app: AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || panel::ready(&handle));
+}
+
+#[tauri::command]
 pub fn hide_quick(app: AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || panel::hide(&handle));
@@ -260,6 +266,12 @@ pub fn test_quick(app: AppHandle, script: Option<String>) -> Result<bool> {
         toggle_quick(&app, None);
     }
     Ok(panel::is_visible(&app))
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn test_clipboard() -> (Option<String>, Vec<String>) {
+    clipboard::look()
 }
 
 #[cfg(test)]

@@ -48,6 +48,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle();
     let (dir, fictional) = data_dir(handle)?;
     let safe = Safe::new(dir, fictional);
+    if fictional {
+        macos::clipboard::use_private();
+    }
     #[cfg(debug_assertions)]
     if std::env::var_os("VAULT_DEMO").is_some() {
         safe.with(|vault| if vault.state() == vault::State::New { demo::fill(vault) } else { Ok(()) })?;
@@ -155,6 +158,7 @@ pub fn run() {
             desk::settings,
             desk::save_settings,
             desk::welcome,
+            desk::quick_ready,
             desk::hide_quick,
             desk::open_in_main,
             desk::quick_use,
@@ -172,6 +176,8 @@ pub fn run() {
             desk::test_report,
             #[cfg(debug_assertions)]
             desk::test_quick,
+            #[cfg(debug_assertions)]
+            desk::test_clipboard,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start the app");
