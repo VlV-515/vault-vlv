@@ -76,7 +76,10 @@ export interface Made { value: string; bits: number }
 /** `lost`: attachments that could not be read. */
 export interface Done { count: number; lost: string[] }
 export interface Report { total: number; weak: Row[]; reused: Row[][]; old: Row[] }
-export interface Csv { name: string; total: number; kinds: Partial<Record<Kind, number>>; same: number; skipped: number }
+export interface Repeat { line: number | null; row: Row; folder: string | null; has: { name: string; label: string }[]; notes: boolean }
+/** Items that say the same, or are about the same thing. `best` is the one to keep, if it is clear. */
+export interface Repeats { why: 'same' | 'account' | 'number' | 'title'; best: number | null; ones: Repeat[]; copies: number }
+export interface Csv { name: string; total: number; kinds: Partial<Record<Kind, number>>; groups: Repeats[]; skipped: number }
 export interface BackupInfo { total: number; new: number; newer: number }
 export interface Update {
   phase: 'idle' | 'checking' | 'latest' | 'found' | 'downloading' | 'ready' | 'installing' | 'installed';

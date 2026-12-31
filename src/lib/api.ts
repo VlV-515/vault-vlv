@@ -51,7 +51,8 @@ const native = {
   saveFile: (id: string, file: string): Promise<boolean> => invoke('save_file', { id, file }),
   removeFile: (id: string, file: string): Promise<void> => invoke('remove_file', { id, file }),
   chooseCsv: (): Promise<Csv | null> => invoke('choose_csv'),
-  importCsv: (repeated: boolean): Promise<number> => invoke('import_csv', { repeated }),
+  /** For each group, the one that stays, or `null` for all. */
+  importCsv: (choices: (number | null)[]): Promise<number> => invoke('import_csv', { choices }),
   trashCsv: (): Promise<void> => invoke('trash_csv'),
   forgetCsv: (): Promise<void> => invoke('forget_csv'),
   exportBackup: (name: string): Promise<{ settings: Settings; lost: string[] } | null> => invoke('export_backup', { name }),

@@ -3,6 +3,7 @@
 
 use crate::error::{AppError, Result};
 use crate::model::{Contents, Field, FieldKind, Folder, Item, Kind, Secret};
+use crate::repeated::{self, Entry, Group, Why};
 use crate::vault::{Vault, new_id, now, plain};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
@@ -18,15 +19,19 @@ const NOISE: [&str; 10] =
 
 pub struct Incoming {
     items: Vec<(Item, Option<String>)>,
+    /// The line of each one in the file.
+    lines: Vec<u64>,
     skipped: usize,
+    /// What the user was told, to follow what they chose.
+    groups: Vec<Group>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 pub struct Info {
     pub total: usize,
     pub kinds: BTreeMap<Kind, usize>,
-    /// Already in the vault, exactly the same, or twice in the file.
-    pub same: usize,
+    /// Already in the vault, or twice in the file.
+    pub groups: Vec<Group>,
     /// Lines with nothing to keep.
     pub skipped: usize,
 }
@@ -143,6 +148,9 @@ fn typed(text: &str) -> Option<(Kind, Vec<Field>, Secret)> {
     }
     let fields = lines.iter().filter(|(label, _)| label != "Language").filter_map(|(label, value)| {
         let low = label.to_lowercase();
+        if repeated::is_empty_date(&low, value) {
+            return None;
+        }
         if let Some((name, kind)) = known(kind, &low) {
             return field(name, "", kind, value);
         }
@@ -196,7 +204,7 @@ impl Incoming {
         if !columns.contains_key("password") || !(columns.contains_key("title") || columns.contains_key("website")) {
             return Err(AppError::new("csv", ""));
         }
-        let (mut items, mut skipped) = (Vec::new(), 0);
+        let (mut items, mut lines, mut skipped) = (Vec::new(), Vec::new(), 0);
         for record in reader.records() {
             let record = record.map_err(bad)?;
             let filled = |at: &usize| record.get(*at).is_some_and(|value| !value.trim().is_empty());
@@ -215,11 +223,14 @@ impl Incoming {
                 return Err(AppError::new("long", ""));
             }
             match Self::item(&get, rest) {
-                Some(item) => items.push(item),
+                Some(item) => {
+                    items.push(item);
+                    lines.push(record.position().map_or(0, csv::Position::line));
+                }
                 None => skipped += 1,
             }
         }
-        if items.is_empty() { Err(AppError::new("empty", "")) } else { Ok(Self { items, skipped }) }
+        if items.is_empty() { Err(AppError::new("empty", "")) } else { Ok(Self { items, lines, skipped, groups: Vec::new() }) }
     }
 
     fn item<'a>(get: &dyn Fn(&str) -> &'a str, rest: Vec<Field>) -> Option<(Item, Option<String>)> {
@@ -273,36 +284,60 @@ impl Incoming {
         Some((item, folder))
     }
 
-    /// Whether each item is already there, or came before in the same file.
-    fn repeated(&self, contents: &Contents) -> Vec<bool> {
-        let mut seen = prints(contents);
-        self.items.iter().map(|(item, _)| !seen.insert(print(item))).collect()
-    }
-
-    pub fn info(&self, vault: &Vault) -> Result<Info> {
+    pub fn info(&mut self, vault: &Vault) -> Result<Info> {
         let mut kinds = BTreeMap::new();
         for (item, _) in &self.items {
             *kinds.entry(item.kind).or_insert(0) += 1;
         }
-        let same = self.repeated(vault.contents()?).into_iter().filter(|same| *same).count();
-        Ok(Info { total: self.items.len(), kinds, same, skipped: self.skipped })
+        let entries: Vec<Entry> = self
+            .items
+            .iter()
+            .zip(&self.lines)
+            .map(|((item, folder), line)| Entry { item, folder: folder.as_deref(), line: *line })
+            .collect();
+        self.groups = repeated::find(vault.contents()?, &entries);
+        Ok(Info { total: self.items.len(), kinds, groups: self.groups.clone(), skipped: self.skipped })
     }
 
-    /// Returns how many went in.
-    pub fn import(&self, vault: &mut Vault, repeated: bool) -> Result<usize> {
-        vault.change(|contents| {
-            let skip = self.repeated(contents);
-            let mut count = 0;
-            for ((item, folder), same) in self.items.iter().zip(skip) {
-                if same && !repeated {
-                    continue;
+    /// `choices` has one for each group: the one that stays, or `None` for all. What is not chosen
+    /// waits in Deleted, unless it says the same as the one that stays. Returns how many went in.
+    pub fn import(&self, vault: &mut Vault, choices: &[Option<usize>]) -> Result<usize> {
+        let fits = |(group, choice): (&Group, &Option<usize>)| choice.is_none_or(|at| at < group.ones.len());
+        if choices.len() != self.groups.len() || !self.groups.iter().zip(choices).all(fits) {
+            return Err(AppError::new("missing", ""));
+        }
+        let time = now();
+        // Of what repeats, only what was chosen comes.
+        let mut brought = vec![true; self.items.len()];
+        self.groups.iter().flat_map(|group| &group.entries).for_each(|at| brought[*at] = false);
+        let (mut discarded, mut leaving) = (Vec::new(), HashSet::new());
+        for (group, choice) in self.groups.iter().zip(choices) {
+            for (at, one) in group.ones.iter().enumerate() {
+                let stays = choice.is_none_or(|choice| choice == at);
+                match one.at {
+                    Some(entry) if stays => brought[entry] = true,
+                    _ if stays || group.why == Why::Same => {}
+                    Some(entry) => discarded.push(entry),
+                    None => {
+                        leaving.insert(one.row.id.as_str());
+                    }
                 }
-                let mut item = item.clone();
-                item.folder = folder.as_ref().map(|name| folder_named(contents, name));
-                contents.items.push(item);
-                count += 1;
             }
-            Ok(count)
+        }
+        vault.change(|contents| {
+            let gone: HashSet<Print> = contents.items.iter().filter(|item| item.deleted.is_some()).map(print).collect();
+            for item in contents.items.iter_mut().filter(|item| leaving.contains(item.id.as_str())) {
+                item.deleted = Some(time);
+            }
+            let mut add = |at: usize, deleted: Option<i64>| {
+                let (item, folder) = &self.items[at];
+                let folder = folder.as_ref().map(|name| folder_named(contents, name));
+                contents.items.push(Item { folder, deleted, ..item.clone() });
+            };
+            let chosen: Vec<usize> = (0..brought.len()).filter(|at| brought[*at]).collect();
+            chosen.iter().for_each(|at| add(*at, None));
+            discarded.iter().filter(|at| !gone.contains(&print(&self.items[**at].0))).for_each(|at| add(*at, Some(time)));
+            Ok(chosen.len())
         })
     }
 }
@@ -339,11 +374,18 @@ mod tests {
     #[test]
     fn a_file_of_lastpass_goes_in_once() {
         let (_dir, mut vault) = vault();
-        let incoming = Incoming::read(FILE.as_bytes()).unwrap();
+        let mut incoming = Incoming::read(FILE.as_bytes()).unwrap();
         let info = incoming.info(&vault).unwrap();
-        assert_eq!((info.total, info.same, info.skipped, info.kinds[&Kind::Login], info.kinds[&Kind::Note]), (5, 1, 1, 2, 2));
-        assert_eq!(incoming.import(&mut vault, false).unwrap(), 4);
-        assert_eq!(Incoming::read(FILE.as_bytes()).unwrap().import(&mut vault, false).unwrap(), 0);
+        let lines: Vec<_> = info.groups[0].ones.iter().map(|one| one.line).collect();
+        assert_eq!((info.groups[0].why, info.groups[0].best, lines), (Why::Same, Some(0), vec![Some(2), Some(3)]));
+        assert_eq!(
+            (info.total, info.groups.len(), info.skipped, info.kinds[&Kind::Login], info.kinds[&Kind::Note]),
+            (5, 1, 1, 2, 2)
+        );
+        assert_eq!(incoming.import(&mut vault, &[Some(0)]).unwrap(), 4);
+        let info = incoming.info(&vault).unwrap();
+        assert!(info.groups.iter().all(|group| group.why == Why::Same && group.ones[0].line.is_none()));
+        assert_eq!(incoming.import(&mut vault, &vec![Some(0); info.groups.len()]).unwrap(), 0);
 
         let contents = vault.contents().unwrap();
         let item = |title: &str| contents.items.iter().find(|item| item.title == title).unwrap();
@@ -392,5 +434,65 @@ mod tests {
             assert!(read(wrong).is_err(), "{wrong}");
         }
         assert!(Incoming::read(b"name,password\n\xff\xfe,x\n").is_err());
+    }
+
+    #[test]
+    fn what_repeats_in_another_way_is_for_the_user_to_choose() {
+        let (_dir, mut vault) = vault();
+        let head = "url,username,password,totp,extra,name,grouping,fav\n";
+        let card = "http://sn,,,,\"NoteType:Credit Card\nName on Card:Ana\nNumber:4000 1234 0000 5678\nStart Date:,\nNotes:\",Blue card,,0\n";
+        let note = "http://sn,,,,\"My card 4000-1234-0000-5678, call first\",Old note,Home,0\n";
+        let read = |rest: &str| Incoming::read(format!("{head}{rest}").as_bytes()).unwrap();
+
+        let mut first = read(note);
+        assert!(first.info(&vault).unwrap().groups.is_empty());
+        first.import(&mut vault, &[]).unwrap();
+
+        // The note is here and the card is in the file.
+        let mut second = read(card);
+        let info = second.info(&vault).unwrap();
+        let group = &info.groups[0];
+        assert_eq!((group.why, group.best, group.ones[0].line, group.ones[1].line), (Why::Number, Some(1), None, Some(2)));
+        assert_eq!(group.ones[1].has.len(), 2);
+        assert_eq!(second.import(&mut vault, &[]).unwrap_err().code, "missing");
+        assert_eq!(second.import(&mut vault, &[Some(2)]).unwrap_err().code, "missing");
+        assert_eq!(second.import(&mut vault, &[Some(1)]).unwrap(), 1);
+        let state = |vault: &Vault| {
+            let items = &vault.contents().unwrap().items;
+            items.iter().map(|item| (item.title.clone(), item.deleted.is_some())).collect::<Vec<_>>()
+        };
+        assert_eq!(state(&vault), [("Old note".into(), true), ("Blue card".into(), false)]);
+
+        // Both in the file again: the note is already in Deleted, and does not pile up.
+        let mut third = read(&format!("{note}{card}{note}"));
+        let info = third.info(&vault).unwrap();
+        assert_eq!((info.groups.len(), info.groups[0].ones.len(), info.groups[0].best), (1, 2, Some(0)));
+        assert_eq!(third.import(&mut vault, &[Some(0)]).unwrap(), 0);
+        assert_eq!(state(&vault).len(), 2);
+        // Or all of them.
+        assert_eq!(third.import(&mut vault, &[None]).unwrap(), 1);
+        assert_eq!(state(&vault).len(), 3);
+    }
+
+    #[test]
+    fn different_things_are_not_taken_for_repeated() {
+        let (_dir, vault) = vault();
+        let groups = |rest: &str| {
+            let text = format!("url,username,password,totp,extra,name,grouping,fav\n{rest}");
+            Incoming::read(text.as_bytes()).unwrap().info(&vault).unwrap().groups
+        };
+        assert!(
+            groups("https://a.example,ana,x,,,Shop,,0\nhttps://a.example,luz,x,,,Shop,,0\nhttp://sn,,,,codes,Shop,,0\n")
+                .is_empty()
+        );
+        let card = |number: &str| format!("http://sn,,,,\"NoteType:Credit Card\nNumber:{number}\nNotes:\",Visa,,0\n");
+        assert!(groups(&format!("{}{}", card("4000 1234 0000 5678"), card("4000 1234 0000 9999"))).is_empty());
+        // The same user with another password: nobody knows which one is right.
+        let two = groups("https://www.a.example/in,ana,old,,,A,,0\nhttps://a.example,Ana,new,,,B,,0\n");
+        assert_eq!((two.len(), two[0].why, two[0].best), (1, Why::Account, None));
+        // One has all that the other says.
+        let two = groups("https://a.example,ana,x,,,A,,0\nhttps://a.example,ana,x,,more,A,,0\n");
+        assert_eq!(two[0].best, Some(1));
+        assert_eq!(groups(&format!("http://sn,,,,anything,visa,,0\n{}", card("1")))[0].why, Why::Title);
     }
 }

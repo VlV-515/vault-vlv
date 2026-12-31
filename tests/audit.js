@@ -61,6 +61,8 @@ export function audit() {
       if (inside && hit && !element.contains(hit) && !hit.contains(element) && !hit.closest('.notices')) wrong.push(`covered ${name(element)} by ${hit.outerHTML.slice(0, 80)}`);
     }
     if (element.scrollWidth > element.clientWidth + 1 && !element.matches('input, select, textarea, svg, svg *, .cut') && style.overflowX !== 'visible' && !element.closest('svg')) wrong.push(`overflow ${name(element)} ${element.scrollWidth}>${element.clientWidth}`);
+    // What does not fit and cannot be scrolled.
+    if (style.overflowY === 'hidden' && element.clientHeight && element.scrollHeight > element.clientHeight + 2 && !element.matches('html, body, input, select, textarea, svg, svg *, .cut')) wrong.push(`cut ${name(element)} ${element.scrollHeight}>${element.clientHeight}`);
     if (style.overflowX === 'visible' && box.right > innerWidth + 1) wrong.push(`outside ${name(element)}`);
   }
   return { least: Number(least.toFixed(2)), wrong: [...new Set(wrong)] };

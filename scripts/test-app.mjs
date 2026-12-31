@@ -22,6 +22,7 @@ https://shop.example.com,ana@example.com,"Marea,Cobre",,first line,Shop,Bought\\
 http://sn,,,,"NoteType:Credit Card
 Number:0000 1234
 Notes:Fictional",Green card,,0
+http://sn,,,,green card number is in the drawer,Green card,,0
 `;
 let failed = 0;
 async function run(name, parts) {

@@ -30,8 +30,8 @@ files on your Mac. There is nothing to sign up for, and no server to trust.
 - **Quick panel** over any app with ⌃⌥V: type, press Return, and it is copied. It can also paste.
 - **Generator** of random passwords, or of words that are easy to remember.
 - **Report** of weak, repeated and old passwords, made on your Mac.
-- **Import** from a LastPass CSV, or another one with similar columns. You see what is new and what
-  is repeated before anything goes in.
+- **Import** from a LastPass CSV, or another one with similar columns. You see what is
+  repeated, also a card that is saved as a note too, and choose which one stays.
 - **Sealed backups** in one file, that restore on any Mac with the app.
 - **Folders, favorites and search.** What you delete can come back for 30 days.
 - **Locks by itself** when you do not use it, when the Mac sleeps and when its screen locks.

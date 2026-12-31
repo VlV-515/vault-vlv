@@ -41,6 +41,7 @@ not stop the rest.
 | `commands.rs`, `files.rs`, `desk.rs` | What the interface can call |
 | `watch.rs` | Locks after a while, or when the Mac sleeps or its screen locks |
 | `import.rs`, `backup.rs` | CSV files and backups |
+| `repeated.rs` | What an import would bring twice, and which one to keep |
 | `generate.rs`, `report.rs` | New passwords, and which ones need attention |
 | `settings.rs` | What is not secret |
 | `update.rs` | Updates, the only use of the network |

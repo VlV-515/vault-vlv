@@ -13,6 +13,7 @@ mod import;
 mod macos;
 mod menu;
 mod model;
+mod repeated;
 mod report;
 mod settings;
 mod tray;

@@ -1,7 +1,7 @@
 /** A fictional vault for `npm run dev`. Nothing is encrypted or saved: reloading starts again.
  * `?new`, `?locked` and `?recovered` open the other screens. Any password of 10 characters works. */
 import type { Api } from './api';
-import type { Draft, Events, Field, FieldKind, Kind, Place, Row, Settings, Shown, Update, VaultState } from './types';
+import type { Draft, Events, Field, FieldKind, Kind, Place, Repeat, Repeats, Row, Settings, Shown, Update, VaultState } from './types';
 
 interface Item extends Draft { id: string; updated: number; created: number; renewed: number; deleted: number | null; old: { field: string; value: string; until: number }[]; files: Shown['files'] }
 const DAY = 86_400_000;
@@ -60,6 +60,18 @@ const change = (ids: string[], work: (item: Item) => void) => items.filter((item
 const set = (next: VaultState) => { state = next; granted = ''; emit('vault-state', null); };
 const check = (text: string) => { if ([...text].length < 10) fail('password'); };
 const KEY = 'DEMO1-FICT1-ONAL2-KEY34-ABCDE-FGHJK-45';
+
+function repeats(): Repeats[] {
+  const one = (line: number | null, kind: Kind, title: string, folder: string | null, names: string, notes = false): Repeat => ({
+    line, folder, notes, has: names.split(' ').filter(Boolean).map((name) => ({ name, label: '' })),
+    row: { id: '', kind, title, subtitle: '', folder: null, favorite: false, guarded: false, updated: now, deleted: null },
+  });
+  return [
+    { why: 'number', best: 1, copies: 2, ones: [one(12, 'note', 'My blue card', 'Home', '', true), one(31, 'card', 'Blue card', 'Home', 'holder number code expires')] },
+    { why: 'account', best: null, copies: 1, ones: [one(null, 'login', 'Luna Mail', 'Home', 'username password website', true), one(8, 'login', 'Luna', null, 'username password website')] },
+    { why: 'same', best: 0, copies: 2, ones: [one(4, 'login', 'Costa Hotels', 'Trips', 'username password website'), one(19, 'login', 'Costa Hotels', 'Trips', 'username password website')] },
+  ];
+}
 
 export const demo: Api = {
   ready: async () => {},
@@ -141,8 +153,8 @@ export const demo: Api = {
   addFile: async (id) => { get(id).files.push({ id: crypto.randomUUID(), name: 'fictional.pdf', size: 48_000 }); return true; },
   saveFile: async () => true,
   removeFile: async (id, file) => { const item = allowed(id); item.files = item.files.filter((one) => one.id !== file); },
-  chooseCsv: async () => ({ name: 'lastpass_export.csv', total: 42, kinds: { login: 36, note: 4, card: 2 }, same: 3, skipped: 1 }),
-  importCsv: async (repeated) => (repeated ? 42 : 39),
+  chooseCsv: async () => ({ name: 'lastpass_export.csv', total: 42, kinds: { login: 36, note: 4, card: 2 }, skipped: 1, groups: repeats() }),
+  importCsv: async (choices) => 38 + choices.filter((one) => one === null).length,
   trashCsv: async () => {},
   forgetCsv: async () => {},
   exportBackup: async () => ({ settings: (settings = { ...settings, backup: Date.now() }), lost: [] }),

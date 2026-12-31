@@ -76,7 +76,7 @@ pub struct Csv {
 #[tauri::command(async)]
 pub fn choose_csv(app: AppHandle, safe: State<Safe>, waiting: State<Waiting>) -> Result<Option<Csv>> {
     let Some(path) = choose(&app, "import.csv", Some(("CSV", &["csv", "txt"]))) else { return Ok(None) };
-    let incoming = import::Incoming::read(&read_up_to(&path, BIGGEST_FILE)?)?;
+    let mut incoming = import::Incoming::read(&read_up_to(&path, BIGGEST_FILE)?)?;
     let info = safe.with(|vault| incoming.info(vault))?;
     let name = name_of(&path);
     *hold(&waiting.csv) = Some((path, incoming));
@@ -84,10 +84,10 @@ pub fn choose_csv(app: AppHandle, safe: State<Safe>, waiting: State<Waiting>) ->
 }
 
 #[tauri::command(async)]
-pub fn import_csv(safe: State<Safe>, waiting: State<Waiting>, repeated: bool) -> Result<usize> {
+pub fn import_csv(safe: State<Safe>, waiting: State<Waiting>, choices: Vec<Option<usize>>) -> Result<usize> {
     let waiting = hold(&waiting.csv);
     let (_, incoming) = waiting.as_ref().ok_or_else(|| AppError::new("missing", ""))?;
-    safe.with(|vault| incoming.import(vault, repeated))
+    safe.with(|vault| incoming.import(vault, &choices))
 }
 
 /// The file has every password in plain text. It goes to the Trash only when the user says so.
