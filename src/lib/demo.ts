@@ -96,7 +96,7 @@ export const demo: Api = {
     const own = password(item);
     return {
       row: row(item), fields: item.fields.map((field) => ({ ...field, value: field.kind === 'secret' ? null : field.value })), notes: item.guarded ? null : item.notes, created: item.created, renewed: item.renewed,
-      old: item.old.map(({ field, until }) => ({ field, until })), files: item.files.map((file) => ({ ...file })), strength: own ? score(own) : null, reused: own ? items.filter((other) => other !== item && !other.deleted && password(other) === own).length : 0,
+      old: item.old.map(({ field, until }) => ({ field, name: '', label: '', until })), files: item.files.map((file) => ({ ...file })), strength: own ? score(own) : null, reused: own ? items.filter((other) => other !== item && !other.deleted && password(other) === own).length : 0,
     };
   },
   confirm: async (id, text) => { check(text); granted = id; },
@@ -145,11 +145,11 @@ export const demo: Api = {
   importCsv: async (repeated) => (repeated ? 42 : 39),
   trashCsv: async () => {},
   forgetCsv: async () => {},
-  exportBackup: async () => (settings = { ...settings, backup: Date.now() }),
+  exportBackup: async () => ({ settings: (settings = { ...settings, backup: Date.now() }), lost: [] }),
   chooseBackup: async () => 'Vault vlv 2026-12-01.vaultvlv',
   openBackup: async (text) => { check(text); return { total: 18, new: 2, newer: 1 }; },
-  mergeBackup: async () => 3,
-  adoptBackup: async (text) => { check(text); set('open'); return state; },
+  mergeBackup: async () => ({ count: 3, lost: [] }),
+  adoptBackup: async (text) => { check(text); set('open'); return { count: items.length, lost: [] }; },
   forgetBackup: async () => {},
   quickReady: async () => {},
   hideQuick: async () => {},

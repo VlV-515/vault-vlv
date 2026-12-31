@@ -145,6 +145,12 @@ fn a_changed_password_stays_in_the_history() {
     }
     assert_eq!(vault.show(&id).unwrap().old.len(), OLD_VALUES);
     assert_eq!(vault.secret(&id, &Part::Old(0)).unwrap().as_str(), format!("password {}", OLD_VALUES + 1));
+    // Emptied or taken away, it stays too.
+    let mut draft = vault.edit(&id).unwrap();
+    let last = draft.fields.remove(1).value;
+    vault.save(draft).unwrap();
+    assert_eq!(*vault.secret(&id, &Part::Old(0)).unwrap(), *last);
+    assert_eq!(vault.show(&id).unwrap().old[0].name, "password");
     assert_eq!(vault.secret(&id, &Part::Old(99)).unwrap_err().code, "missing");
 }
 
@@ -281,7 +287,7 @@ fn a_backup_opens_in_another_mac() {
     let id = vault.save(Draft { folder: Some(folder), ..login("Luna", "Marea-Cobre-71") }).unwrap();
     vault.add_file(&id, "a.txt", b"fictional text").unwrap();
     let path = dir.path().join("copy.vaultvlv");
-    assert_eq!(backup::export(&vault, &path).unwrap(), 1);
+    assert_eq!(backup::export(&vault, &path).unwrap(), backup::Done { count: 1, lost: vec![] });
     let read = || Incoming::read(std::fs::File::open(&path).unwrap()).unwrap();
     assert!(!String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains("Luna"));
 
@@ -290,7 +296,7 @@ fn a_backup_opens_in_another_mac() {
         let mut mac = Vault::load(other.path()).unwrap();
         assert_eq!(read().adopt(&mut mac, "fictional two").unwrap_err().code, "password");
         assert_eq!(mac.state(), State::New);
-        assert_eq!(read().adopt(&mut mac, secret).unwrap(), 1);
+        assert_eq!(read().adopt(&mut mac, secret).unwrap().count, 1);
         let file = mac.show(&id).unwrap().files.remove(0);
         assert_eq!(mac.file(&id, &file.id).unwrap().1.as_slice(), b"fictional text");
         assert_eq!(read().adopt(&mut mac, secret).unwrap_err().code, "exists");
@@ -321,15 +327,15 @@ fn a_backup_adds_without_deleting() {
     assert_eq!(incoming.info(vault.contents().ok()).unwrap_err().code, "locked");
     incoming.open(PASSWORD).unwrap();
     assert_eq!(incoming.info(vault.contents().ok()).unwrap(), backup::Info { total: 2, new: 1, newer: 0 });
-    assert_eq!(incoming.merge(&mut vault).unwrap(), 1);
+    assert_eq!(incoming.merge(&mut vault).unwrap().count, 1);
     assert_eq!(titles(&vault, Place2::All, ""), ["Luna", "Nube", "Sol"]);
     assert_eq!(vault.item(&kept).unwrap().password(), Some("second"));
-    assert_eq!(incoming.merge(&mut vault).unwrap(), 0);
+    assert_eq!(incoming.merge(&mut vault).unwrap().count, 0);
 
     // In a vault of its own, with a folder of the same name.
     let mut other = self::place();
     let own = other.vault.save_folder(None, "hogar").unwrap();
-    assert_eq!(incoming.merge(&mut other.vault).unwrap(), 2);
+    assert_eq!(incoming.merge(&mut other.vault).unwrap().count, 2);
     assert_eq!(other.vault.item(&kept).unwrap().folder, Some(own));
     let file = other.vault.show(&kept).unwrap().files.remove(0);
     assert!(other.vault.file(&kept, &file.id).is_ok());
@@ -350,4 +356,63 @@ fn the_report_finds_what_needs_attention() {
     assert_eq!(report(&vault, now() + 366 * DAY).unwrap().old.len(), 3);
     let shown = vault.show(&two).unwrap();
     assert!(shown.reused == 1 && shown.strength.unwrap() >= crate::report::FAIR);
+}
+
+#[test]
+fn a_newer_item_of_a_backup_does_not_take_what_is_only_here() {
+    let Place { dir, mut vault, .. } = place();
+    let id = vault.save(Draft { notes: Zeroizing::new("here".into()), ..login("Luna", "first") }).unwrap();
+    let path = dir.path().join("copy.vaultvlv");
+    backup::export(&vault, &path).unwrap();
+    let read = || {
+        let mut incoming = Incoming::read(std::fs::File::open(&path).unwrap()).unwrap();
+        incoming.open(PASSWORD).unwrap();
+        incoming
+    };
+    let mut other = tempfile::tempdir().map(|dir| (Vault::load(dir.path()).unwrap(), dir)).unwrap();
+    read().adopt(&mut other.0, PASSWORD).unwrap();
+
+    vault.add_file(&id, "a.txt", b"fictional text").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let mut draft = other.0.edit(&id).unwrap();
+    (draft.fields[1].value, draft.notes) = (Zeroizing::new("second".into()), Zeroizing::new("there".into()));
+    other.0.save(draft).unwrap();
+    other.0.delete(std::slice::from_ref(&id)).unwrap();
+    backup::export(&other.0, &path).unwrap();
+
+    assert_eq!(read().merge(&mut vault).unwrap().count, 1);
+    let shown = vault.show(&id).unwrap();
+    assert_eq!((vault.item(&id).unwrap().password(), shown.row.deleted), (Some("second"), None));
+    let old: Vec<_> = (0..shown.old.len()).map(|at| vault.secret(&id, &Part::Old(at)).unwrap().to_string()).collect();
+    assert!(old.contains(&"first".into()) && old.contains(&"here".into()) && old.len() == 2, "{old:?}");
+    vault.unlock(PASSWORD).unwrap();
+    assert!(vault.file(&id, &shown.files[0].id).is_ok());
+    assert_eq!(read().merge(&mut vault).unwrap().count, 0);
+}
+
+#[test]
+fn a_damaged_attachment_does_not_stop_a_backup() {
+    let Place { dir, mut vault, .. } = place();
+    let id = vault.save(login("Luna", "x")).unwrap();
+    vault.add_file(&id, "bad.txt", b"fictional").unwrap();
+    vault.add_file(&id, "good.txt", b"fictional").unwrap();
+    let file = vault.show(&id).unwrap().files.remove(0);
+    std::fs::write(dir.path().join(FILES).join(&file.id), b"nothing").unwrap();
+    let path = dir.path().join("copy.vaultvlv");
+    let lost = vec!["bad.txt".to_owned()];
+    assert_eq!(backup::export(&vault, &path).unwrap(), backup::Done { count: 1, lost: lost.clone() });
+    let other = tempfile::tempdir().unwrap();
+    let mut mac = Vault::load(other.path()).unwrap();
+    let mut incoming = Incoming::read(std::fs::File::open(&path).unwrap()).unwrap();
+    assert_eq!(incoming.adopt(&mut mac, PASSWORD).unwrap(), backup::Done { count: 1, lost });
+}
+
+#[test]
+fn what_was_being_written_survives_another_password() {
+    let Place { mut vault, recovery, .. } = place();
+    vault.keep_draft(Some(&login("Luna", "half"))).unwrap();
+    vault.lock();
+    vault.unlock(&recovery).unwrap();
+    vault.change_password(None, "fictional new").unwrap();
+    assert_eq!(vault.draft().unwrap().unwrap().title, "Luna");
 }

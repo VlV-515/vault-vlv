@@ -28,7 +28,9 @@ The folder of the app has:
   of what it showed until macOS reuses that memory.
 
 A `.vaultvlv` backup is a ZIP with the same sealed files. It opens with the master password or the
-recovery key of the day when it was made.
+recovery key of the day when it was made. Restoring over a vault brings what is missing or newer, and
+what a newer item replaces stays in its history. A damaged attachment is left out and named; it does
+not stop the rest.
 
 ## Rust, `src-tauri/src`
 
@@ -59,7 +61,7 @@ recovery key of the day when it was made.
 
 ## macOS
 
-- The copy is marked as concealed and only for this Mac. It is cleared later only if nothing else
+- The copy is marked as concealed and only for this Mac, also with ⌘C on a selection. It is cleared later only if nothing else
   was copied since.
 - The quick panel takes the keyboard without activating the app, so the one in front stays there.
   Pasting sends Command-V to it, and needs Accessibility.

@@ -4,7 +4,8 @@
 use crate::commands::Safe;
 use crate::error::{AppError, Result};
 use crate::settings::Settings;
-use crate::vault::{BIGGEST_FILE, State as VaultState, now, write_whole};
+use crate::vault;
+use crate::vault::{BIGGEST_FILE, now, write_whole};
 use crate::{backup, import, macos, watch};
 use serde::Serialize;
 use std::io::Read;
@@ -111,9 +112,16 @@ fn discard(safe: &Safe, path: &Path) -> Result<()> {
     Ok(std::fs::rename(path, trash.join(name_of(path)))?)
 }
 
+#[derive(Serialize)]
+pub struct Exported {
+    settings: Settings,
+    /// Attachments that could not be read here.
+    lost: Vec<String>,
+}
+
 /// Returns the settings with the date, or nothing if the user cancels.
 #[tauri::command(async)]
-pub fn export_backup(app: AppHandle, safe: State<Safe>, name: String) -> Result<Option<Settings>> {
+pub fn export_backup(app: AppHandle, safe: State<Safe>, name: String) -> Result<Option<Exported>> {
     let Some(mut path) = save_as(&app, &format!("{name}.vaultvlv")) else { return Ok(None) };
     if path.extension().is_none_or(|one| !one.eq_ignore_ascii_case("vaultvlv")) {
         // macOS asked about another name, so this one must not replace anything.
@@ -122,8 +130,9 @@ pub fn export_backup(app: AppHandle, safe: State<Safe>, name: String) -> Result<
             return Err(AppError::new("taken", ""));
         }
     }
-    safe.with(|vault| backup::export(vault, &path))?;
-    safe.set(|settings| settings.backup = Some(now())).map(Some)
+    let lost = safe.with(|vault| backup::export(vault, &path))?.lost;
+    let settings = safe.set(|settings| settings.backup = Some(now()))?;
+    Ok(Some(Exported { settings, lost }))
 }
 
 /// The name of the backup.
@@ -143,28 +152,30 @@ pub fn open_backup(safe: State<Safe>, waiting: State<Waiting>, secret: Zeroizing
     safe.with(|vault| incoming.info(Some(vault.contents()?)))
 }
 
-/// Adds what is missing and what is newer. Returns how many came.
+/// Adds what is missing and what is newer.
 #[tauri::command(async)]
-pub fn merge_backup(safe: State<Safe>, waiting: State<Waiting>) -> Result<usize> {
+pub fn merge_backup(safe: State<Safe>, waiting: State<Waiting>) -> Result<backup::Done> {
     let mut waiting = hold(&waiting.backup);
     let incoming = waiting.as_mut().ok_or_else(|| AppError::new("missing", ""))?;
-    let count = safe.with(|vault| incoming.merge(vault))?;
+    let done = safe.with(|vault| incoming.merge(vault))?;
     *waiting = None;
-    Ok(count)
+    Ok(done)
 }
 
 /// Without a vault yet, the backup becomes it.
 #[tauri::command(async)]
-pub fn adopt_backup(app: AppHandle, safe: State<Safe>, waiting: State<Waiting>, secret: Zeroizing<String>) -> Result<VaultState> {
+pub fn adopt_backup(
+    app: AppHandle,
+    safe: State<Safe>,
+    waiting: State<Waiting>,
+    secret: Zeroizing<String>,
+) -> Result<backup::Done> {
     let mut waiting = hold(&waiting.backup);
     let incoming = waiting.as_mut().ok_or_else(|| AppError::new("missing", ""))?;
-    let state = safe.with(|vault| {
-        incoming.adopt(vault, &secret)?;
-        Ok(vault.state())
-    })?;
+    let done = safe.with(|vault| incoming.adopt(vault, &secret))?;
     *waiting = None;
     watch::opened(&app);
-    Ok(state)
+    Ok(done)
 }
 
 #[tauri::command(async)]
@@ -175,8 +186,7 @@ pub fn forget_backup(waiting: State<Waiting>) {
 /// Without the password or the recovery key, the only way on. The files go to the Trash.
 #[tauri::command(async)]
 pub fn start_over(app: AppHandle, safe: State<Safe>) -> Result<()> {
-    let paths = safe.with(|vault| Ok(vault.paths()))?;
-    for path in paths {
+    for path in vault::paths(&safe.dir) {
         discard(&safe, &path)?;
     }
     safe.forget();
@@ -196,8 +206,10 @@ pub fn add_file(app: AppHandle, safe: State<Safe>, id: String) -> Result<bool> {
 
 #[tauri::command(async)]
 pub fn save_file(app: AppHandle, safe: State<Safe>, id: String, file: String) -> Result<bool> {
-    let (name, bytes) = safe.with(|vault| vault.file(&id, &file))?;
+    let name = safe.with(|vault| vault.file_name(&id, &file))?;
     let Some(path) = save_as(&app, &name) else { return Ok(false) };
+    // Only now: the vault may have closed while the user was choosing.
+    let (_, bytes) = safe.with(|vault| vault.file(&id, &file))?;
     write_whole(&path, &bytes)?;
     Ok(true)
 }

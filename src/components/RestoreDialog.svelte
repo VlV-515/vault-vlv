@@ -28,7 +28,7 @@
   }
   const choose = () => attempt(async () => (name = (await api.chooseBackup()) ?? name));
   const open = () => attempt(async () => (info = await api.openBackup(secret)));
-  const run = () => attempt(async () => { const n = await api.mergeBackup(); await app.reload(); app.dialog = null; app.say(t('restoreDone', { n })); });
+  const run = () => attempt(async () => { const { count: n, lost } = await api.mergeBackup(); await app.reload(); app.dialog = null; app.sayDone(t('restoreDone', { n }), lost); });
   function close() {
     api.forgetBackup();
     app.dialog = { kind: 'settings', tab: 'files' };

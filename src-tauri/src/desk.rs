@@ -52,6 +52,11 @@ pub fn settings(safe: State<Safe>) -> Settings {
 #[tauri::command(async)]
 pub fn save_settings(app: AppHandle, safe: State<Safe>, settings: Settings) -> Result<()> {
     let old = safe.settings();
+    // Nobody makes the vault less safe while its owner is away.
+    let guards = |one: &Settings| (one.lock_after, one.clear_after, one.paste);
+    if guards(&old) != guards(&settings) && !safe.with(|vault| Ok(vault.is_open())).unwrap_or(false) {
+        return Err(AppError::new("locked", ""));
+    }
     if old.shortcut != settings.shortcut {
         if safe.fictional {
             settings.shortcut.as_ref().map(read_keys).transpose()?;

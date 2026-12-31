@@ -12,6 +12,9 @@ use zeroize::Zeroizing;
 const NOTE: &str = "http://sn";
 const GROUP: &str = "http://group";
 const MOST: usize = 50_000;
+/// Columns that say nothing worth keeping.
+const NOISE: [&str; 10] =
+    ["type", "reprompt", "archived", "id", "guid", "uuid", "favorite", "fav", "httprealm", "formactionorigin"];
 
 pub struct Incoming {
     items: Vec<(Item, Option<String>)>,
@@ -87,14 +90,27 @@ fn known(kind: Kind, label: &str) -> Option<(&'static str, FieldKind)> {
 }
 
 fn field(name: &str, label: &str, kind: FieldKind, value: &str) -> Option<Field> {
-    let value = value.trim();
-    (!value.is_empty()).then(|| Field {
+    // A password can start or end with a space.
+    let value = if kind == FieldKind::Secret { value } else { value.trim() };
+    (!value.trim().is_empty()).then(|| Field {
         id: new_id(),
         name: name.into(),
         label: label.into(),
         kind,
         value: Zeroizing::new(value.into()),
     })
+}
+
+/// For what this app does not know.
+fn guess(label: &str, value: &str) -> FieldKind {
+    let hidden = ["password", "pin", "code", "key", "number", "secret", "passphrase"].iter().any(|word| label.contains(word));
+    if hidden {
+        FieldKind::Secret
+    } else if value.trim().contains('\n') {
+        FieldKind::Long
+    } else {
+        FieldKind::Text
+    }
 }
 
 /// Takes the lines of a LastPass note apart. `None` if it is a plain note.
@@ -130,15 +146,7 @@ fn typed(text: &str) -> Option<(Kind, Vec<Field>, Secret)> {
         if let Some((name, kind)) = known(kind, &low) {
             return field(name, "", kind, value);
         }
-        let hidden = ["password", "pin", "code", "key", "number", "secret", "passphrase"].iter().any(|word| low.contains(word));
-        let kind = if hidden {
-            FieldKind::Secret
-        } else if value.trim().contains('\n') {
-            FieldKind::Long
-        } else {
-            FieldKind::Text
-        };
-        field("", label, kind, value)
+        field("", label, guess(&low, value), value)
     });
     Some((kind, fields.collect(), notes))
 }
@@ -177,20 +185,36 @@ impl Incoming {
         let text =
             std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)).map_err(|_| AppError::new("csv", ""))?;
         let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(text.as_bytes());
-        let headers: Vec<String> = reader.headers().map_err(bad)?.iter().map(|name| name.trim().to_lowercase()).collect();
-        let find = |names: &[&str]| names.iter().find_map(|name| headers.iter().position(|header| header == name));
-        let columns: BTreeMap<&str, usize> = COLUMNS.iter().filter_map(|(key, names)| Some((*key, find(names)?))).collect();
+        let labels: Vec<String> =
+            reader.headers().map_err(bad)?.iter().map(|name| name.trim().chars().take(40).collect()).collect();
+        let headers: Vec<String> = labels.iter().map(|label| label.to_lowercase()).collect();
+        let find = |names: &[&str]| -> Vec<usize> {
+            names.iter().filter_map(|name| headers.iter().position(|header| header == name)).collect()
+        };
+        let mut columns: BTreeMap<&str, Vec<usize>> = COLUMNS.iter().map(|(key, names)| (*key, find(names))).collect();
+        columns.retain(|_, places| !places.is_empty());
         if !columns.contains_key("password") || !(columns.contains_key("title") || columns.contains_key("website")) {
             return Err(AppError::new("csv", ""));
         }
         let (mut items, mut skipped) = (Vec::new(), 0);
         for record in reader.records() {
             let record = record.map_err(bad)?;
-            let get = |key: &str| columns.get(key).and_then(|at| record.get(*at)).unwrap_or_default();
+            let filled = |at: &usize| record.get(*at).is_some_and(|value| !value.trim().is_empty());
+            // Of two columns for the same thing, the first with something.
+            let place = |key: &str| columns.get(key)?.iter().copied().find(filled);
+            let get = |key: &str| place(key).and_then(|at| record.get(at)).unwrap_or_default();
+            let used: HashSet<usize> = columns.keys().filter_map(|key| place(key)).collect();
+            // The rest is kept too: the user may delete the file after this.
+            let rest = (0..record.len())
+                .filter(|at| filled(at) && !used.contains(at))
+                .map(|at| (labels.get(at).map_or("", String::as_str), &record[at]))
+                .filter(|(label, _)| !NOISE.contains(&label.to_lowercase().as_str()));
+            let rest: Vec<Field> =
+                rest.filter_map(|(label, value)| field("", label, guess(&label.to_lowercase(), value), value)).collect();
             if items.len() == MOST {
                 return Err(AppError::new("long", ""));
             }
-            match Self::item(&get) {
+            match Self::item(&get, rest) {
                 Some(item) => items.push(item),
                 None => skipped += 1,
             }
@@ -198,7 +222,7 @@ impl Incoming {
         if items.is_empty() { Err(AppError::new("empty", "")) } else { Ok(Self { items, skipped }) }
     }
 
-    fn item<'a>(get: &dyn Fn(&str) -> &'a str) -> Option<(Item, Option<String>)> {
+    fn item<'a>(get: &dyn Fn(&str) -> &'a str, rest: Vec<Field>) -> Option<(Item, Option<String>)> {
         let site = get("website").trim();
         if site == GROUP {
             return None;
@@ -220,6 +244,7 @@ impl Incoming {
         };
         // Kept, although this app does not make the codes.
         fields.extend(field("", "2FA", FieldKind::Secret, get("totp")));
+        fields.extend(rest);
         if fields.is_empty() && notes.is_empty() {
             return None;
         }
@@ -350,6 +375,18 @@ mod tests {
         let read = |text: &str| Incoming::read(text.as_bytes());
         let chrome = read("\u{feff}name,url,username,password,note\n,https://example.com/in,ana,Marea 44,hello\n").unwrap();
         assert_eq!((chrome.items[0].0.title.as_str(), chrome.items[0].0.notes.as_str()), ("example.com", "hello"));
+        let other = read("name,type,login_uri,login_username,login_password,email,fields\nLuna,login,x.example,,\" two \",ana@example.com,\"Door: 4\nFloor: 2\"\n").unwrap();
+        let said: Vec<_> =
+            other.items[0].0.fields.iter().map(|one| (one.name.as_str(), one.label.as_str(), one.value.as_str())).collect();
+        assert_eq!(
+            said,
+            [
+                ("username", "", "ana@example.com"),
+                ("password", "", " two "),
+                ("website", "", "x.example"),
+                ("", "fields", "Door: 4\nFloor: 2")
+            ]
+        );
         assert!(read("Title,URL,Username,Password,Notes,OTPAuth\nLuna,https://example.com,ana,x,,\n").is_ok());
         for wrong in ["", "one,two\n1,2\n", "name,password\n"] {
             assert!(read(wrong).is_err(), "{wrong}");

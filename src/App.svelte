@@ -45,6 +45,7 @@
       search: () => { const field = document.getElementById('search') as HTMLInputElement | null; field?.focus(); field?.select(); },
     })[event]();
   }
+  const startOver = () => app.ask({ title: t('startOverTitle'), text: t('brokenAsk'), action: t('startOverAction'), run: async () => { if (await app.run(async () => (await api.startOver(), true))) await app.start(); } });
   function undo() {
     const work = app.toast?.undo;
     app.toast = null;
@@ -67,6 +68,7 @@
     <p>{errorText(app.broken.code)}</p>
     {#if app.broken.code === 'damaged'}<p class="muted">{t('brokenText')}</p>{/if}
     <button class="primary" onclick={app.start}>{t('retry')}</button>
+    {#if app.broken.code === 'damaged'}<button class="link" onclick={startOver}>{t('brokenStart')}</button>{/if}
   </main>
 {:else if app.recovery || (app.state && app.state !== 'open')}
   <Door />

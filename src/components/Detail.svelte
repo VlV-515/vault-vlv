@@ -125,7 +125,7 @@
     <details>
       <summary>{t('previous')} <span class="muted">{item.old.length}</span></summary>
       <div class="card">
-        {#each item.old as old, i (i)}{@render line(nameOf(old.field), { kind: 'old', id: i }, seen[`old:${i}`], true, t('until', { date: exact(old.until) }))}{/each}
+        {#each item.old as old, i (i)}{@render line(old.name === 'notes' ? t('notes') : old.name || old.label ? fieldLabel(old) : nameOf(old.field), { kind: 'old', id: i }, seen[`old:${i}`], true, t('until', { date: exact(old.until) }))}{/each}
       </div>
     </details>
   {/if}
@@ -141,6 +141,7 @@
   .actions { display: flex; flex: none; }
   .line { display: flex; align-items: center; gap: 2px; min-height: 58px; padding-right: 9px; }
   .line + .line, .line + .attach { border-top: 1px solid var(--line); }
+  .line + .attach { border-top-left-radius: 0; border-top-right-radius: 0; }
   .value { align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding: 8px 8px 8px 15px; border-radius: 11px; color: var(--strong); overflow-wrap: anywhere; white-space: pre-wrap; }
   .value:hover { background: var(--raised); }
   .value:focus-visible, .attach:focus-visible { outline-offset: -2px; }

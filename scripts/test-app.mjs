@@ -34,6 +34,7 @@ async function run(name, parts) {
   writeFileSync(join(files, 'import.csv'), CSV);
   writeFileSync(join(files, 'attach.txt'), 'Fictional text');
   for (const part of parts) {
+    if (part === 4) writeFileSync(join(data, 'vault.json'), 'nothing');
     const made = readdirSync(files).find((file) => file.endsWith('.vaultvlv'));
     if (made) renameSync(join(files, made), join(files, 'restore.vaultvlv'));
     const script = `${data}.js`;
@@ -76,7 +77,7 @@ try {
   }
   // The second part opens the vault of the first again. The third one waits a minute, so both run at once.
   // `--quick` leaves the minute out.
-  await Promise.all([run('one', [1, 2]), ...(process.argv.includes('--quick') ? [] : [run('two', [3])])]);
+  await Promise.all([run('one', [1, 2, 4]), ...(process.argv.includes('--quick') ? [] : [run('two', [3])])]);
 } finally {
   for (const child of processes) child.kill();
   rmSync(dir, { recursive: true, force: true });

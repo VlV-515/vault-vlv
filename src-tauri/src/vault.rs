@@ -25,7 +25,7 @@ const DAY: i64 = 86_400_000;
 const KEPT: i64 = 30 * DAY;
 /// How long one confirmation opens a guarded item.
 const GRANT: i64 = 2 * 60_000;
-const OLD_VALUES: usize = 20;
+pub const OLD_VALUES: usize = 20;
 const LONGEST_FIELD: usize = 20_000;
 const LONGEST_NOTES: usize = 200_000;
 const MOST_FIELDS: usize = 60;
@@ -95,8 +95,8 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
     file.persist(path).map_err(|error| error.error)?;
-    // The new name has to reach the disk too.
-    std::fs::File::open(dir)?.sync_all()?;
+    // The new name should reach the disk too. If not, the file is already in its place.
+    let _ = std::fs::File::open(dir).and_then(|dir| dir.sync_all());
     Ok(())
 }
 
@@ -193,10 +193,13 @@ impl Vault {
     fn start(&mut self, password: &str, contents: Contents) -> Result<Zeroizing<String>> {
         let (lock, key, recovery) = Lock::new(password)?;
         let stored = Stored::seal(lock, &key, &contents)?;
+        let draft = self.draft().ok().flatten();
         self.write(&stored)?;
         self.stored = Some(stored);
         self.open = Some(Open { key, contents, recovered: false, grants: HashMap::new() });
         self.used = now();
+        // It was sealed with the previous key.
+        self.keep_draft(draft.as_ref())?;
         Ok(Zeroizing::new(recovery))
     }
 
@@ -327,7 +330,16 @@ impl Vault {
             notes: (!item.guarded).then(|| item.notes.clone()),
             created: item.created,
             renewed: item.renewed,
-            old: item.old.iter().map(|old| ShownOld { field: old.field.clone(), until: old.until }).collect(),
+            old: item
+                .old
+                .iter()
+                .map(|old| ShownOld {
+                    name: old.name.clone(),
+                    label: old.label.clone(),
+                    field: old.field.clone(),
+                    until: old.until,
+                })
+                .collect(),
             files: item
                 .files
                 .iter()
@@ -437,8 +449,9 @@ impl Vault {
             };
             let item = contents.items.iter_mut().find(|item| item.id == id).ok_or_else(missing)?;
             for before in item.fields.iter().filter(|field| field.kind == FieldKind::Secret && !field.value.is_empty()) {
-                if fields.iter().any(|field| field.id == before.id && field.value != before.value) {
-                    item.old.insert(0, Old { field: before.id.clone(), value: before.value.clone(), until: time });
+                // Also when it was emptied or taken away.
+                if !fields.iter().any(|field| field.id == before.id && field.value == before.value) {
+                    item.old.insert(0, Old::of(before, time));
                 }
             }
             item.old.truncate(OLD_VALUES);
@@ -560,6 +573,11 @@ impl Vault {
         added
     }
 
+    /// Its name, before choosing where it goes.
+    pub fn file_name(&self, item: &str, file: &str) -> Result<String> {
+        self.allowed(item)?.files.iter().find(|one| one.id == file).map(|file| file.name.clone()).ok_or_else(missing)
+    }
+
     /// Its name and what it holds.
     pub fn file(&self, item: &str, file: &str) -> Result<(String, Zeroizing<Vec<u8>>)> {
         let file = self.allowed(item)?.files.iter().find(|one| one.id == file).ok_or_else(missing)?;
@@ -592,11 +610,11 @@ impl Vault {
         let draft = self.key()?.open(sealed, "draft")?;
         Ok(serde_json::from_slice(&draft).ok())
     }
+}
 
-    /// Every file of the vault, to start over.
-    pub fn paths(&self) -> Vec<PathBuf> {
-        [FILE, FILES].iter().map(|name| self.dir.join(name)).filter(|path| path.exists()).collect()
-    }
+/// Every file of the vault, to start over. It may be too damaged to open.
+pub fn paths(dir: &Path) -> Vec<PathBuf> {
+    [FILE, FILES].iter().map(|name| dir.join(name)).filter(|path| path.exists()).collect()
 }
 
 /// What a guesser would try first with this item.

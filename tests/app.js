@@ -76,6 +76,9 @@
     await check('it starts locked, and only the master password opens it', async () => {
       await until('the lock', () => document.querySelector('#secret'));
       clean('lock');
+      const now = await invoke('settings');
+      await refuses('locked', () => invoke('save_settings', { settings: { ...now, lock_after: 0 } }));
+      await refuses('locked', () => invoke('save_settings', { settings: { ...now, clear_after: 0 } }));
       await refuses('locked', () => invoke('view', { place: { kind: 'all' }, search: '' }));
       await enter('fictional wrong');
       await says('That is not the master password.');
@@ -94,6 +97,14 @@
       await until('the clipboard', async () => (await board()) === 'Marea-Cobre-71-Nogal');
       const [, types] = await invoke('test_clipboard');
       if (!types.includes('org.nspasteboard.ConcealedType')) throw new Error(types.join());
+      // ⌘C on a selection is hidden and cleared too.
+      const notes = [...document.querySelectorAll('article .can-select')].find((one) => one.textContent.includes('backup address'));
+      getSelection().selectAllChildren(notes);
+      // A script cannot press ⌘C, but it can say that it was pressed.
+      if (notes.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true }))) throw new Error('macOS would copy it in its way');
+      await until('the notes', async () => (await board())?.includes('backup address'));
+      if (!(await invoke('test_clipboard'))[1].includes('org.nspasteboard.ConcealedType')) throw new Error('not concealed');
+      getSelection().removeAllRanges();
       await click(line('User').querySelector('.value'));
       await until('the user', async () => (await board()) === 'ana@example.com');
     });
@@ -325,7 +336,12 @@
       await click('Change');
       const key = (await until('the key', () => document.querySelector('.key'))).textContent;
       clean('recovery key');
-      await click('I have kept it in a safe place');
+      // A lock takes the key away, and then it offers another one.
+      await invoke('lock_now');
+      await enter(NEXT);
+      if (document.querySelector('.key')) throw new Error('the key is still in sight');
+      await says('Get another recovery key');
+      await click('Cancel');
       await click('Lock');
       await enter(MASTER);
       await says('That is not the master password.');
@@ -396,9 +412,17 @@
       await click(all('.square').find((one) => one.getAttribute('aria-label') === 'Save recovery-codes.txt'));
       await says('Saved without encryption');
     });
-    await check('a vault from nothing', async () => {
-      await invoke('start_over');
+  }
+
+  if (PART === 4) {
+    await check('a damaged vault has a way out', async () => {
+      await says('is damaged');
+      clean('damaged');
+      await click('Start over');
+      await click('Move the vault to the Trash');
       await until('welcome', () => document.querySelector('#master-new'));
+    });
+    await check('a vault from nothing', async () => {
       await fill('#master-new', 'short');
       await click('Create vault');
       await says('Use at least 10 characters.');

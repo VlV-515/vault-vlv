@@ -49,7 +49,7 @@ export interface Shown {
   notes: string | null;
   created: number;
   renewed: number;
-  old: { field: string; until: number }[];
+  old: { field: string; name: string; label: string; until: number }[];
   files: { id: string; name: string; size: number }[];
   /** From 0 to 4. */
   strength: number | null;
@@ -73,6 +73,8 @@ export type Recipe =
   | { kind: 'letters'; length: number; upper: boolean; digits: boolean; signs: boolean; clear: boolean }
   | { kind: 'words'; count: number; spanish: boolean; separator: string; capitals: boolean; digit: boolean };
 export interface Made { value: string; bits: number }
+/** `lost`: attachments that could not be read. */
+export interface Done { count: number; lost: string[] }
 export interface Report { total: number; weak: Row[]; reused: Row[][]; old: Row[] }
 export interface Csv { name: string; total: number; kinds: Partial<Record<Kind, number>>; same: number; skipped: number }
 export interface BackupInfo { total: number; new: number; newer: number }

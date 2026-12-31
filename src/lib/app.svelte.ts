@@ -40,6 +40,10 @@ class App {
   broken = $state.raw<AppError | null>(null);
   update = $state.raw<Update>(nothing);
 
+  /** Something half written waits, sealed, for the vault to open. */
+  waiting = false;
+  /** It closed while the recovery key was in sight. */
+  #missed = false;
   #before = '';
   #timer = 0;
   #keeping = 0;
@@ -79,7 +83,7 @@ class App {
   };
   loadUpdate = async () => {
     this.update = await api.updateStatus();
-    if (this.update.phase === 'installed') await api.restart();
+    if (this.update.phase === 'installed') this.exit(api.restart);
   };
 
   /** The vault opened or closed, here or in the quick panel. */
@@ -92,8 +96,10 @@ class App {
       return;
     }
     if (state === this.state) return;
+    if (state === 'locked' && this.recovery) [this.recovery, this.#missed] = [null, true];
     if (state !== 'open') this.#forget();
     if (state === 'open') {
+      this.waiting = false;
       await this.refresh();
       const draft = await api.draft().catch(() => null);
       if (draft) {
@@ -102,10 +108,15 @@ class App {
       } else if (this.view?.rows[0]) await this.#load(this.view.rows[0].id);
     }
     this.state = state;
+    if (state === 'open' && this.#missed) {
+      this.#missed = false;
+      if (!this.recovery) this.ask({ title: t('recoveryMissedTitle'), text: t('recoveryMissed'), action: t('change'), calm: true, run: () => this.leave(() => (this.dialog = { kind: 'password' })) });
+    }
   };
   /** Nothing of the vault stays in the window while it is closed. */
   #forget() {
     clearTimeout(this.#keeping);
+    if (this.dirty) this.waiting = true;
     if (this.dialog?.kind === 'confirm') this.dialog.answer(false);
     [this.view, this.item, this.draft, this.dialog, this.menu, this.toast, this.error] = [null, null, null, null, null, null, null];
     [this.choosing, this.chosen, this.search, this.screen, this.place, this.#before] = [false, [], '', 'items', { kind: 'all' }, ''];
@@ -137,10 +148,12 @@ class App {
     if (failure.code === 'locked') return void this.look();
     this.error = failure;
   };
-  say = (text: string, undo?: () => unknown) => {
+  /** After a backup: what could not be saved needs time to be read. */
+  sayDone = (text: string, lost: string[]) => (lost.length ? this.say(t('lostFiles', { names: lost.join(', ') }), undefined, 30_000) : this.say(text));
+  say = (text: string, undo?: () => unknown, time = undo ? 7000 : 3500) => {
     clearTimeout(this.#timer);
     this.toast = { text, undo };
-    this.#timer = window.setTimeout(() => (this.toast = null), undo ? 7000 : 3500);
+    this.#timer = window.setTimeout(() => (this.toast = null), time);
   };
 
   /** Runs `then` now, or after the user agrees to lose what was not saved. */
@@ -304,10 +317,10 @@ class App {
   backup = async () => {
     const date = new Date();
     const name = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-    const settings = await this.run(() => api.exportBackup(`Vault vlv ${name}`));
-    if (!settings) return;
-    this.#use(settings);
-    this.say(t('backupDone'));
+    const done = await this.run(() => api.exportBackup(`Vault vlv ${name}`));
+    if (!done) return;
+    this.#use(done.settings);
+    this.sayDone(t('backupDone'), done.lost);
   };
 
   /** The user is here: the vault stays open. */
@@ -317,8 +330,13 @@ class App {
     api.touch().catch(() => {});
   };
   quit = async () => {
-    await api.leaving(this.dirty);
-    this.leave(api.quit);
+    await api.leaving(this.dirty || this.waiting);
+    this.exit(api.quit);
+  };
+  /** The app closes: also asks for what waits behind the lock. */
+  exit = (then: () => unknown) => {
+    if (!this.waiting) return this.leave(then);
+    this.ask({ title: t('discardTitle'), text: t('discardText'), action: t('discard'), run: then });
   };
   errorText = () => (this.error ? errorText(this.error.code) : '');
 }

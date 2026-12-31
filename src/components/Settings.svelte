@@ -21,7 +21,8 @@
 
   const tabs = $derived([
     { tab: 'general', icon: Settings, label: t('general') },
-    { tab: 'security', icon: ShieldCheck, label: t('security') },
+    // While it is closed, nobody can make it less safe.
+    ...(isOpen ? [{ tab: 'security' as const, icon: ShieldCheck, label: t('security') }] : []),
     { tab: 'quick', icon: PanelTop, label: t('quick') },
     ...(isOpen ? [{ tab: 'files' as const, icon: DatabaseBackup, label: t('filesTab') }] : []),
     { tab: 'updates', icon: CircleArrowDown, label: t('updates') },
@@ -87,15 +88,15 @@
             {#each [10, 30, 60, 90, 0] as n (n)}<option value={n}>{n === 0 ? t('never') : t('seconds', { n })}</option>{/each}
           </select>
         </Option>
-        {#if isOpen}<Option title={t('master')} text={t('masterText')}><button class="plain" onclick={() => app.leave(() => (app.dialog = { kind: 'password' }))}>{t('change')}</button></Option>{/if}
+        <Option title={t('master')} text={t('masterText')}><button class="plain" onclick={() => app.leave(() => (app.dialog = { kind: 'password' }))}>{t('change')}</button></Option>
       {:else if tab === 'quick'}
         <Option title={t('shortcut')} text={t('shortcutText')}>
           {#if app.settings.shortcut}<ShortcutField label={t('shortcut')} value={app.settings.shortcut.label} onchange={(shortcut) => app.set({ shortcut })} />{/if}
           <Switch label={t('shortcut')} on={!!app.settings.shortcut} onchange={(on) => app.set({ shortcut: on ? usual : null })} />
         </Option>
         <Option title={t('menuBar')} text={t('menuBarText')}><Switch label={t('menuBar')} on={app.settings.menu_bar} onchange={(menu_bar) => app.set({ menu_bar })} /></Option>
-        <Option title={t('paste')} text={t('pasteText')}><Switch label={t('paste')} on={app.settings.paste} onchange={setPaste} /></Option>
-        {#if app.settings.paste && !trusted}<div class="trust card"><p class="grow">{t('pasteTrust')}</p><button class="primary" onclick={() => api.askForTrust()}>{t('giveTrust')}</button></div>{/if}
+        {#if isOpen}<Option title={t('paste')} text={t('pasteText')}><Switch label={t('paste')} on={app.settings.paste} onchange={setPaste} /></Option>{/if}
+        {#if isOpen && app.settings.paste && !trusted}<div class="trust card"><p class="grow">{t('pasteTrust')}</p><button class="primary" onclick={() => api.askForTrust()}>{t('giveTrust')}</button></div>{/if}
       {:else if tab === 'files'}
         <Option title={t('backup')} text="{t('backupText')} {app.settings.backup ? t('backupLast', { date: day(app.settings.backup) }) : t('backupNever')}."><button class="primary" onclick={app.backup}>{t('backup')}</button></Option>
         <Option title={t('restoreBackup')} text={t('restoreText')}><button class="plain" onclick={() => app.leave(() => (app.dialog = { kind: 'restore' }))}>{t('restore')}</button></Option>

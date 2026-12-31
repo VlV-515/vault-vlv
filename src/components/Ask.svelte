@@ -20,7 +20,7 @@
   <div class="buttons">
     <!-- svelte-ignore a11y_autofocus -->
     <button class="plain" autofocus onclick={close}>{t('cancel')}</button>
-    <button class="danger" onclick={accept}>{question.action}</button>
+    <button class={question.calm ? 'primary' : 'danger'} onclick={accept}>{question.action}</button>
   </div>
 </dialog>
 

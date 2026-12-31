@@ -34,7 +34,7 @@
       else if (reset) {
         app.recovery = { key: await api.changePassword(null, password), changed: true };
         await app.look();
-      } else if (way === 'backup') await api.adoptBackup(secret);
+      } else if (way === 'backup') { const { count, lost } = await api.adoptBackup(secret); app.sayDone(t('restoreDone', { n: count }), lost); }
       else await api.unlock(secret);
       secret = '';
     } catch (failure) {

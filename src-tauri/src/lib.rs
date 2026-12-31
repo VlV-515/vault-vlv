@@ -53,7 +53,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(debug_assertions)]
     if std::env::var_os("VAULT_DEMO").is_some() {
-        safe.with(|vault| if vault.state() == vault::State::New { demo::fill(vault) } else { Ok(()) })?;
+        // A damaged one is for the interface to tell.
+        let _ = safe.with(|vault| if vault.state() == vault::State::New { demo::fill(vault) } else { Ok(()) });
     }
     let settings = safe.settings();
     // Opened by macOS at login, the window waits until it is asked for.

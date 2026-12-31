@@ -1,7 +1,7 @@
 /** Calls to the Rust side. In a plain browser (`npm run dev`) a fictional vault answers instead. */
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { AppError, BackupInfo, Csv, Draft, Events, Language, LoginItem, Made, Page, Part, Place, Recipe, Report, Settings, Shown, Update, VaultState, View } from './types';
+import type { AppError, BackupInfo, Done, Csv, Draft, Events, Language, LoginItem, Made, Page, Part, Place, Recipe, Report, Settings, Shown, Update, VaultState, View } from './types';
 
 const native = {
   /** Shows the window. */
@@ -54,11 +54,11 @@ const native = {
   importCsv: (repeated: boolean): Promise<number> => invoke('import_csv', { repeated }),
   trashCsv: (): Promise<void> => invoke('trash_csv'),
   forgetCsv: (): Promise<void> => invoke('forget_csv'),
-  exportBackup: (name: string): Promise<Settings | null> => invoke('export_backup', { name }),
+  exportBackup: (name: string): Promise<{ settings: Settings; lost: string[] } | null> => invoke('export_backup', { name }),
   chooseBackup: (): Promise<string | null> => invoke('choose_backup'),
   openBackup: (secret: string): Promise<BackupInfo> => invoke('open_backup', { secret }),
-  mergeBackup: (): Promise<number> => invoke('merge_backup'),
-  adoptBackup: (secret: string): Promise<VaultState> => invoke('adopt_backup', { secret }),
+  mergeBackup: (): Promise<Done> => invoke('merge_backup'),
+  adoptBackup: (secret: string): Promise<Done> => invoke('adopt_backup', { secret }),
   forgetBackup: (): Promise<void> => invoke('forget_backup'),
 
   /** The panel is drawn, and can be shown. */

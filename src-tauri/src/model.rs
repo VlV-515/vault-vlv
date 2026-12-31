@@ -47,6 +47,11 @@ pub struct Field {
 /// A value that a hidden field had before.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Old {
+    /// What the field was called, because it may be gone.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub label: String,
     pub field: String,
     pub value: Secret,
     pub until: i64,
@@ -142,6 +147,8 @@ pub struct ShownFile {
 
 #[derive(Serialize)]
 pub struct ShownOld {
+    pub name: String,
+    pub label: String,
     pub field: String,
     pub until: i64,
 }
@@ -185,6 +192,13 @@ pub struct Report {
     pub weak: Vec<Row>,
     pub reused: Vec<Vec<Row>>,
     pub old: Vec<Row>,
+}
+
+impl Old {
+    pub fn of(field: &Field, until: i64) -> Self {
+        let Field { id, name, label, value, .. } = field.clone();
+        Self { field: id, name, label, value, until }
+    }
 }
 
 impl Item {

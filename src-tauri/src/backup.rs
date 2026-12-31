@@ -4,13 +4,14 @@
 use crate::crypt::Key;
 use crate::error::{AppError, Result};
 use crate::import::{folder_named, print, prints};
-use crate::model::{Attachment, Contents};
-use crate::vault::{BIGGEST_FILE, Stored, Vault, write_whole};
+use crate::model::{Attachment, Contents, Item, Old};
+use crate::vault::{BIGGEST_FILE, OLD_VALUES, Stored, Vault, now, write_whole};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::path::Path;
+use zeroize::Zeroizing;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -38,8 +39,16 @@ pub struct Info {
     pub newer: usize,
 }
 
-/// Writes the backup and reads it again. Returns how many items it has.
-pub fn export(vault: &Vault, path: &Path) -> Result<usize> {
+/// How many items went, and the attachments that could not be read. One damaged file must not keep
+/// the rest from being saved.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Done {
+    pub count: usize,
+    pub lost: Vec<String>,
+}
+
+/// Writes the backup and reads it again.
+pub fn export(vault: &Vault, path: &Path) -> Result<Done> {
     let contents = vault.contents()?;
     let stored = vault.stored().ok_or_else(|| AppError::new("missing", ""))?;
     let dir = path.parent().ok_or_else(|| AppError::new("missing", ""))?;
@@ -49,20 +58,31 @@ pub fn export(vault: &Vault, path: &Path) -> Result<usize> {
     let how = SimpleFileOptions::default().compression_method(CompressionMethod::Stored).large_file(true);
     zip.start_file(VAULT, how).map_err(zip_error)?;
     zip.write_all(&serde_json::to_vec(stored)?)?;
+    let (mut saved, mut lost) = (Vec::new(), Vec::new());
     for attachment in contents.items.iter().flat_map(|item| &item.files) {
+        let sealed = std::fs::read(vault.file_path(&attachment.id)?).unwrap_or_default();
+        if opens(attachment, &sealed).is_err() {
+            lost.push(attachment.name.clone());
+            continue;
+        }
         zip.start_file(format!("files/{}", attachment.id), how).map_err(zip_error)?;
-        std::io::copy(&mut File::open(vault.file_path(&attachment.id)?)?, &mut zip)?;
+        zip.write_all(&sealed)?;
+        saved.push(attachment);
     }
     zip.finish().map_err(zip_error)?;
     file.as_file().sync_all()?;
     file.rewind()?;
     let mut again = Incoming::read(file.reopen()?)?;
     let count = again.stored.contents(vault.key()?)?.items.len();
-    for attachment in contents.items.iter().flat_map(|item| &item.files) {
+    for attachment in saved {
         again.file(attachment)?;
     }
     file.persist(path).map_err(|error| error.error)?;
-    Ok(count)
+    Ok(Done { count, lost })
+}
+
+fn opens(attachment: &Attachment, sealed: &[u8]) -> Result<()> {
+    Key::from_text(&attachment.key)?.open(sealed, &attachment.id).map(|_| ())
 }
 
 /// A backup that was chosen. It says nothing until its password opens it.
@@ -82,7 +102,7 @@ impl Incoming {
     /// The sealed bytes, only if they open.
     fn file(&mut self, attachment: &Attachment) -> Result<Vec<u8>> {
         let sealed = take(&mut self.zip, &format!("files/{}", attachment.id), BIGGEST_FILE + 1024)?;
-        Key::from_text(&attachment.key)?.open(&sealed, &attachment.id)?;
+        opens(attachment, &sealed)?;
         Ok(sealed)
     }
 
@@ -105,8 +125,8 @@ impl Incoming {
             match here.get(item.id.as_str()) {
                 Some(updated) if item.updated > *updated => newer.insert(item.id.clone()),
                 Some(_) => false,
-                // Imported on both sides from the same file.
-                None if said.contains(&print(item)) => false,
+                // Imported on both sides from the same file, and with nothing else.
+                None if item.files.is_empty() && item.old.is_empty() && said.contains(&print(item)) => false,
                 None => new.insert(item.id.clone()),
             };
         }
@@ -119,43 +139,89 @@ impl Incoming {
         Ok(Info { total: self.contents()?.items.len(), new: new.len(), newer: newer.len() })
     }
 
-    /// Puts the attachments first: without them, nothing changes.
-    fn bring_files(&mut self, vault: &Vault, ids: Option<&HashSet<String>>) -> Result<()> {
+    /// Puts the attachments first. Returns the ones that the backup does not have whole.
+    fn bring_files(&mut self, vault: &Vault, ids: Option<&HashSet<String>>) -> Result<Vec<String>> {
+        let mut lost = Vec::new();
         let items = self.contents()?.items.iter().filter(|item| ids.is_none_or(|ids| ids.contains(&item.id)));
         let files: Vec<Attachment> = items.flat_map(|item| item.files.clone()).collect();
         for attachment in &files {
             let path = vault.file_path(&attachment.id)?;
-            if !path.exists() {
-                write_whole(&path, &self.file(attachment)?)?;
+            if path.exists() {
+                continue;
+            }
+            match self.file(attachment) {
+                Ok(sealed) => write_whole(&path, &sealed)?,
+                Err(_) => lost.push(attachment.name.clone()),
             }
         }
-        Ok(())
+        Ok(lost)
     }
 
     /// In a Mac without a vault: the backup becomes the vault, with the password it had.
-    pub fn adopt(&mut self, vault: &mut Vault, secret: &str) -> Result<usize> {
+    pub fn adopt(&mut self, vault: &mut Vault, secret: &str) -> Result<Done> {
         self.open(secret)?;
-        self.bring_files(vault, None)?;
+        let lost = self.bring_files(vault, None)?;
         vault.adopt(self.stored.clone(), secret)?;
-        Ok(self.contents()?.items.len())
+        Ok(Done { count: self.contents()?.items.len(), lost })
     }
 
-    /// Adds what is missing and brings what is newer. It never deletes. Returns how many came.
-    pub fn merge(&mut self, vault: &mut Vault) -> Result<usize> {
+    /// Adds what is missing and brings what is newer. It never deletes: what a newer
+    /// one replaces stays in its history.
+    pub fn merge(&mut self, vault: &mut Vault) -> Result<Done> {
         let (new, newer) = self.plan(vault.contents()?)?;
         let all: HashSet<String> = new.union(&newer).cloned().collect();
-        self.bring_files(vault, Some(&all))?;
+        let lost = self.bring_files(vault, Some(&all))?;
         let theirs = self.contents()?;
         vault.change(|own| {
             for item in theirs.items.iter().filter(|item| all.contains(&item.id)) {
                 let mut item = item.clone();
                 let name = item.folder.as_ref().and_then(|id| theirs.folders.iter().find(|folder| folder.id == *id));
                 item.folder = name.map(|folder| folder_named(own, &folder.name));
-                own.items.retain(|one| one.id != item.id);
+                if let Some(at) = own.items.iter().position(|one| one.id == item.id) {
+                    keep_own(&mut item, own.items.swap_remove(at));
+                }
                 own.items.push(item);
             }
-            Ok(all.len())
+            Ok(Done { count: all.len(), lost })
         })
+    }
+}
+
+/// What this Mac had and the newer item does not: attachments, values and notes.
+fn keep_own(item: &mut Item, own: Item) {
+    let time = now();
+    let mut kept = false;
+    for file in own.files {
+        if !item.files.iter().any(|one| one.id == file.id) {
+            item.files.push(file);
+            kept = true;
+        }
+    }
+    let mut old = own.old;
+    for field in own.fields.iter().filter(|field| !field.value.is_empty()) {
+        if !item.fields.iter().any(|one| one.id == field.id && one.value == field.value) {
+            old.push(Old::of(field, time));
+        }
+    }
+    if !own.notes.trim().is_empty() && own.notes != item.notes {
+        let notes = Zeroizing::new(own.notes.to_string());
+        old.push(Old { field: "notes".into(), name: "notes".into(), label: String::new(), value: notes, until: time });
+    }
+    for one in old {
+        // The same change can be in both, with another time.
+        if !item.old.iter().any(|other| other.field == one.field && other.value == one.value) {
+            item.old.push(one);
+            kept = true;
+        }
+    }
+    item.old.sort_by_key(|one| std::cmp::Reverse(one.until));
+    item.old.truncate(OLD_VALUES);
+    if own.deleted.is_none() && item.deleted.take().is_some() {
+        kept = true;
+    }
+    // Now it says more than the backup, so it is newer than it.
+    if kept {
+        item.updated = time;
     }
 }
 
