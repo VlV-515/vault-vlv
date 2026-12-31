@@ -1,6 +1,6 @@
 [package]
 name = "vault-vlv"
-version = "0.1.0"
+version = "0.5.0"
 description = "Private password vault for macOS"
 authors = ["VlV"]
 license = "MIT"
