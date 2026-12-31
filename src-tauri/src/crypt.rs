@@ -71,7 +71,8 @@ impl Sealed {
 
     fn open(&self, secret: &str) -> Result<Key> {
         let read = |text: &str| STANDARD.decode(text).map_err(|_| damaged());
-        let plain = stretch(secret, &read(&self.salt)?, self.memory, self.passes)?.open(&read(&self.key)?, "key").map_err(|_| wrong())?;
+        let plain =
+            stretch(secret, &read(&self.salt)?, self.memory, self.passes)?.open(&read(&self.key)?, "key").map_err(|_| wrong())?;
         Ok(Key(Zeroizing::new(plain.as_slice().try_into().map_err(|_| damaged())?)))
     }
 }
@@ -137,10 +138,7 @@ impl Lock {
         check(password)?;
         let key = Key::new()?;
         let recovery = new_recovery()?;
-        let lock = Self {
-            password: Sealed::new(&key, password)?,
-            recovery: Sealed::new(&key, &tidy(&recovery))?,
-        };
+        let lock = Self { password: Sealed::new(&key, password)?, recovery: Sealed::new(&key, &tidy(&recovery))? };
         Ok((lock, key, recovery))
     }
 

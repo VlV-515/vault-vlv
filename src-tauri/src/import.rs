@@ -88,7 +88,13 @@ fn known(kind: Kind, label: &str) -> Option<(&'static str, FieldKind)> {
 
 fn field(name: &str, label: &str, kind: FieldKind, value: &str) -> Option<Field> {
     let value = value.trim();
-    (!value.is_empty()).then(|| Field { id: new_id(), name: name.into(), label: label.into(), kind, value: Zeroizing::new(value.into()) })
+    (!value.is_empty()).then(|| Field {
+        id: new_id(),
+        name: name.into(),
+        label: label.into(),
+        kind,
+        value: Zeroizing::new(value.into()),
+    })
 }
 
 /// Takes the lines of a LastPass note apart. `None` if it is a plain note.
@@ -125,7 +131,13 @@ fn typed(text: &str) -> Option<(Kind, Vec<Field>, Secret)> {
             return field(name, "", kind, value);
         }
         let hidden = ["password", "pin", "code", "key", "number", "secret", "passphrase"].iter().any(|word| low.contains(word));
-        let kind = if hidden { FieldKind::Secret } else if value.trim().contains('\n') { FieldKind::Long } else { FieldKind::Text };
+        let kind = if hidden {
+            FieldKind::Secret
+        } else if value.trim().contains('\n') {
+            FieldKind::Long
+        } else {
+            FieldKind::Text
+        };
         field("", label, kind, value)
     });
     Some((kind, fields.collect(), notes))
@@ -162,7 +174,8 @@ pub fn prints(contents: &Contents) -> HashSet<Print> {
 impl Incoming {
     pub fn read(bytes: &[u8]) -> Result<Self> {
         let bad = |_| AppError::new("csv", "");
-        let text = std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)).map_err(|_| AppError::new("csv", ""))?;
+        let text =
+            std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)).map_err(|_| AppError::new("csv", ""))?;
         let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(text.as_bytes());
         let headers: Vec<String> = reader.headers().map_err(bad)?.iter().map(|name| name.trim().to_lowercase()).collect();
         let find = |names: &[&str]| names.iter().find_map(|name| headers.iter().position(|header| header == name));
@@ -312,9 +325,13 @@ mod tests {
         let value = |title: &str, name: &str| item(title).field(name).unwrap().value.to_string();
         assert_eq!((value("Luna Mail", "password").as_str(), item("Luna Mail").favorite), ("Marea,Cobre", true));
         assert_eq!(item("Luna Mail").fields.iter().find(|field| field.label == "2FA").unwrap().value.as_str(), "JBSWY3DP");
-        assert_eq!((value("Blue card", "number").as_str(), value("Blue card", "expires").as_str()), ("0000 0000 0000 1234", "August,2029"));
+        assert_eq!(
+            (value("Blue card", "number").as_str(), value("Blue card", "expires").as_str()),
+            ("0000 0000 0000 1234", "August,2029")
+        );
         assert_eq!(item("Blue card").notes.as_str(), "Call first\nthen pay: later");
-        let mine: Vec<_> = item("Mine").fields.iter().map(|field| (field.label.as_str(), field.kind, field.value.as_str())).collect();
+        let mine: Vec<_> =
+            item("Mine").fields.iter().map(|field| (field.label.as_str(), field.kind, field.value.as_str())).collect();
         assert_eq!(
             mine,
             [

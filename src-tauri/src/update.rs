@@ -3,7 +3,7 @@
 //! Every package must be signed with the key whose public half is in `tauri.conf.json`,
 //! and for the version it claims to be. Without that key this module does nothing.
 
-use crate::commands::Notes;
+use crate::commands::Safe;
 use crate::error::{AppError, Result};
 use crate::{MAIN, macos, tray};
 use serde::Serialize;
@@ -76,7 +76,8 @@ fn change<T>(app: &AppHandle, work: impl FnOnce(&mut State) -> T) -> T {
         (result, before != state.status.version)
     };
     let _ = app.emit("update-changed", ());
-    if new_version && let Ok(settings) = app.state::<Notes>().with(|store| store.settings()) {
+    if new_version {
+        let settings = app.state::<Safe>().settings();
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             let _ = tray::update(&handle, &settings);
@@ -90,7 +91,7 @@ fn change<T>(app: &AppHandle, work: impl FnOnce(&mut State) -> T) -> T {
 fn available(app: &AppHandle) -> bool {
     let updater = app.config().plugins.0.get("updater");
     let has_key = updater.and_then(|u| u["pubkey"].as_str()).is_some_and(|key| !key.is_empty());
-    has_key && macos::is_packaged() && !app.state::<Notes>().fictional
+    has_key && macos::is_packaged() && !app.state::<Safe>().fictional
 }
 
 fn failed(error: Error) -> AppError {
@@ -179,7 +180,7 @@ pub fn keep_looking(app: AppHandle) {
             // A clock set back must not stop the searches.
             let due = last.is_none_or(|last| last.elapsed().map_or(true, |time| time >= LOOK_EVERY));
             // With settings that cannot be read, nobody said that it may.
-            if due && app.state::<Notes>().with(|store| store.settings()).is_ok_and(|settings| settings.auto_update) {
+            if due && app.state::<Safe>().settings().auto_update {
                 last = Some(SystemTime::now());
                 tauri::async_runtime::block_on(look(&app, false));
             }

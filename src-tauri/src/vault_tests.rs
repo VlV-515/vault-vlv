@@ -48,7 +48,11 @@ use crate::model::Place as Place2;
 fn on_disk(dir: &Path) -> Vec<u8> {
     let mut all = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
-        if entry.path().is_dir() { all.extend(on_disk(&entry.path())) } else { all.extend(std::fs::read(entry.path()).unwrap()) }
+        if entry.path().is_dir() {
+            all.extend(on_disk(&entry.path()))
+        } else {
+            all.extend(std::fs::read(entry.path()).unwrap())
+        }
         all.extend(entry.file_name().as_encoded_bytes());
     }
     all

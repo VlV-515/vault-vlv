@@ -328,7 +328,11 @@ impl Vault {
             created: item.created,
             renewed: item.renewed,
             old: item.old.iter().map(|old| ShownOld { field: old.field.clone(), until: old.until }).collect(),
-            files: item.files.iter().map(|file| ShownFile { id: file.id.clone(), name: file.name.clone(), size: file.size }).collect(),
+            files: item
+                .files
+                .iter()
+                .map(|file| ShownFile { id: file.id.clone(), name: file.name.clone(), size: file.size })
+                .collect(),
             strength: item.password().map(|password| strength(password, &hints(item))),
             reused: if item.password().is_some() { self.contents()?.items.iter().filter(same).count() } else { 0 },
         })
@@ -356,7 +360,11 @@ impl Vault {
         if let Part::Field(field) = part {
             let item = self.item(id)?;
             let field = item.fields.iter().find(|one| one.id == *field).ok_or_else(missing)?;
-            return if field.kind == FieldKind::Secret { self.allowed(id).map(|_| field.value.clone()) } else { Ok(field.value.clone()) };
+            return if field.kind == FieldKind::Secret {
+                self.allowed(id).map(|_| field.value.clone())
+            } else {
+                Ok(field.value.clone())
+            };
         }
         let item = self.allowed(id)?;
         match part {
@@ -489,7 +497,8 @@ impl Vault {
 
     /// Removes the sealed files that no item has.
     fn sweep(&self) -> Result<()> {
-        let known: HashSet<&str> = self.contents()?.items.iter().flat_map(|item| &item.files).map(|file| file.id.as_str()).collect();
+        let known: HashSet<&str> =
+            self.contents()?.items.iter().flat_map(|item| &item.files).map(|file| file.id.as_str()).collect();
         let Ok(entries) = std::fs::read_dir(self.dir.join(FILES)) else { return Ok(()) };
         for entry in entries.flatten() {
             if !known.contains(entry.file_name().to_string_lossy().as_ref()) {
